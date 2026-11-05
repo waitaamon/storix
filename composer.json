@@ -54,7 +54,7 @@
       "pint",
       "@analyse",
       "pest --parallel --compact",
-      "pest --type-coverage --compact --min=95"
+      "pest --type-coverage --compact --min=95 --tia"
     ]
   },
   "minimum-stability": "dev",
