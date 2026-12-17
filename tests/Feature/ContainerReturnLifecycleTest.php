@@ -302,6 +302,40 @@ it('rolls approval back when a return predates its source dispatch', function ()
         ->and(soleReturnEntry($containerReturn)->dispatch_entry_id)->toBeNull();
 });
 
+it('reconciles a return to the dispatch preceding it when the container was redispatched before approval', function (): void {
+    $returningCustomer = Customer::query()->create(['name' => 'Returning Customer']);
+    $nextCustomer = Customer::query()->create(['name' => 'Next Customer']);
+    $dispatcher = User::query()->create(['name' => 'Dispatcher', 'email' => 'redispatch-dispatch@example.com']);
+    $preparer = User::query()->create(['name' => 'Preparer', 'email' => 'redispatch-prepare@example.com']);
+    $approver = User::query()->create(['name' => 'Approver', 'email' => 'redispatch-approve@example.com']);
+    $container = Container::factory()->create();
+
+    $sourceDispatch = createApprovedDispatchForReturn($returningCustomer, $dispatcher, $container, '2026-07-01');
+    $containerReturn = createSubmittedReturn($returningCustomer, $preparer, $container, date: '2026-07-02');
+
+    $redispatch = app(ApproveDispatchAction::class)->handle(
+        app(CreateDispatchAction::class)->handle(new CreateDispatchData(
+            deliveryNoteId: null,
+            dispatchedBy: $dispatcher->id,
+            quantity: 1,
+            customerId: $nextCustomer->id,
+            dispatchedAt: '2026-07-03',
+            containerIds: [$container->id],
+            checkAvailability: false,
+        )),
+        $dispatcher->id,
+        checkForConflicts: false,
+    );
+
+    $approvedReturn = app(ApproveContainerReturnAction::class)->handle($containerReturn, $approver->id);
+
+    expect((string) $approvedReturn->state)->toBe('approved')
+        ->and(soleReturnEntry($approvedReturn)->dispatch_entry_id)->toBe(soleDispatchEntry($sourceDispatch)->id)
+        ->and(soleReturnEntry($approvedReturn)->cross_return)->toBeFalse()
+        ->and(Container::query()->currentlyDispatched()->whereKey($container)->exists())->toBeTrue()
+        ->and(soleDispatchEntry($redispatch)->containerReturnEntry()->exists())->toBeFalse();
+});
+
 it('returns submitted documents to draft without posting custody', function (): void {
     $customer = Customer::query()->create(['name' => 'Correction Customer']);
     $dispatcher = User::query()->create(['name' => 'Dispatcher', 'email' => 'correction-dispatch@example.com']);

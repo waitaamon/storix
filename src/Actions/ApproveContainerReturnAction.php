@@ -15,6 +15,7 @@ use Storix\Events\ContainerReturned;
 use Storix\Models\Container;
 use Storix\Models\ContainerReturn;
 use Storix\Models\ContainerReturnEntry;
+use Storix\Models\DispatchEntry;
 use Storix\Models\States\ContainerReturnApprovedState;
 use Storix\Models\States\ContainerReturnSubmittedState;
 use Storix\Support\OutstandingDispatchEntryQuery;
@@ -104,11 +105,18 @@ final class ApproveContainerReturnAction
             //                throw new DomainException("Container [{$container->serial}] has multiple outstanding dispatch entries and requires reconciliation.");
             //            }
 
-            $dispatchEntry = $outstandingEntries->first();
+            $returnDate = $containerReturn->transaction_date->toDateString();
 
-            $dispatchDate = $dispatchEntry->dispatch->dispatched_at;
+            /**
+             * A container may be redispatched before an earlier return is approved,
+             * so the source is the latest dispatch on or before the return date.
+             */
+            $dispatchEntry = $outstandingEntries->first(
+                fn (DispatchEntry $outstandingEntry): bool => $outstandingEntry->dispatch->dispatched_at === null
+                    || $outstandingEntry->dispatch->dispatched_at->toDateString() <= $returnDate,
+            );
 
-            if ($dispatchDate !== null && $containerReturn->transaction_date->toDateString() < $dispatchDate->toDateString()) {
+            if ($dispatchEntry === null) {
                 throw new DomainException("Return date for container [{$container->serial}] cannot be earlier than its dispatch date.");
             }
 
